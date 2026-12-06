@@ -35,3 +35,8 @@ python3 -m http.server   # then open http://localhost:8000
 Append `?debug` to the URL to see the classifier's per-hand features live.
 
 Pushes to `main` deploy to GitHub Pages via `.github/workflows/pages.yml`.
+
+## License
+
+[MIT](LICENSE). The images in `memes/` and the cats loaded from cataas.com belong to
+their respective owners and are not covered by this license.
