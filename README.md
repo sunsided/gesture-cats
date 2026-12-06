@@ -20,6 +20,7 @@ Each gesture shows a random cat from its pool, mostly cats doing the same gestur
 | ☝️ point | hmm, actually |
 | 🫵 L with the left hand | loser |
 | 🫶 L with the right hand | L is for love |
+| 🔫 finger gun aimed at the camera | pew pew |
 | 😮 open mouth | WHAT |
 | 😁 big smile | heh |
 

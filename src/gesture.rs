@@ -18,6 +18,18 @@ const BLENDSHAPE_THRESHOLD: f32 = 0.5;
 /// Measured on a real L: world landmarks put the angle at cos 0.52 to 0.65, not near 0.
 const L_SHAPE_MAX_COS: f32 = 0.8;
 
+/// Value of [`Fingers::index_depth`] above which the index finger aims at the camera.
+///
+/// Measured on a real hand: a finger gun at the camera reads 0.8 to 0.99, an upright L 0.0 to
+/// 0.4, and a tilted L up to about 0.6.
+const INDEX_AT_CAMERA_MIN_DEPTH: f32 = 0.65;
+
+/// Value of [`Fingers::thumb_spread`] above which a finger gun's thumb counts as raised.
+///
+/// Lower than [`THUMB_EXTENDED_RATIO`] because the thumb foreshortens when the hand aims at
+/// the camera: real finger guns measured 0.58 to 0.89.
+const GUN_THUMB_MIN_SPREAD: f32 = 0.55;
+
 /// Value of [`Fingers::thumb_spread`] above which the thumb counts as extended.
 const THUMB_EXTENDED_RATIO: f32 = 0.65;
 
@@ -42,6 +54,8 @@ pub enum Gesture {
     Loser,
     /// The same L made with the right hand: L for love.
     Love,
+    /// Index finger aimed at the camera with the thumb up, like a finger gun.
+    FingerGun,
     /// Mouth wide open (blendshape `jawOpen`).
     Shocked,
     /// Broad smile (blendshapes `mouthSmileLeft` and `mouthSmileRight`).
@@ -66,6 +80,7 @@ impl Gesture {
             Self::Point => "point",
             Self::Loser => "loser",
             Self::Love => "love",
+            Self::FingerGun => "finger_gun",
             Self::Shocked => "shocked",
             Self::Smile => "smile",
             Self::Praise => "praise",
@@ -96,6 +111,13 @@ struct Point {
     z: f32,
 }
 
+/// The origin, for reading a [`Point`] as a vector.
+const ORIGIN: Point = Point {
+    x: 0.0,
+    y: 0.0,
+    z: 0.0,
+};
+
 impl Point {
     /// Vector from `self` to `to`.
     fn to(self, to: Self) -> Self {
@@ -108,14 +130,9 @@ impl Point {
 
     /// Cosine of the angle between `self` and `other`, both read as vectors.
     fn cos(self, other: Self) -> f32 {
-        let origin = Self {
-            x: 0.0,
-            y: 0.0,
-            z: 0.0,
-        };
         let dot = self.x * other.x + self.y * other.y + self.z * other.z;
 
-        dot / (self.dist(origin) * other.dist(origin)).max(f32::EPSILON)
+        dot / (self.dist(ORIGIN) * other.dist(ORIGIN)).max(f32::EPSILON)
     }
 
     /// Euclidean distance to `other`.
@@ -132,6 +149,10 @@ struct Fingers {
     thumb_spread: f32,
     /// Cosine of the angle between thumb (MCP to tip) and index finger (MCP to tip).
     thumb_index_cos: f32,
+    /// Share of the index finger's length that points along the camera axis, in `0.0..=1.0`.
+    ///
+    /// Near `0` when the finger lies in the image plane, near `1` when it aims at the camera.
+    index_depth: f32,
     /// Thumb tip above the thumb base (only meaningful when the thumb is extended).
     thumb_up: bool,
     /// Index, middle, ring and pinky extended, in that order.
@@ -144,6 +165,11 @@ impl Fingers {
     /// Thumb extended away from the palm.
     fn thumb_extended(&self) -> bool {
         self.thumb_spread > THUMB_EXTENDED_RATIO
+    }
+
+    /// Index finger aimed at the camera with the thumb raised, as in a finger gun.
+    fn finger_gun(&self) -> bool {
+        self.index_depth > INDEX_AT_CAMERA_MIN_DEPTH && self.thumb_spread > GUN_THUMB_MIN_SPREAD
     }
 
     /// Thumb extended and pointing clearly away from the index finger, as in an L.
@@ -164,8 +190,8 @@ pub fn describe(hand: &[f32]) -> String {
     let long: String = f.long.iter().map(|&e| if e { '1' } else { '0' }).collect();
 
     format!(
-        "fingers={long} thumb_spread={:.2} thumb_index_cos={:.2} thumb_up={} sideways={}",
-        f.thumb_spread, f.thumb_index_cos, f.thumb_up, f.sideways
+        "fingers={long} thumb_spread={:.2} thumb_index_cos={:.2} index_depth={:.2} thumb_up={} sideways={}",
+        f.thumb_spread, f.thumb_index_cos, f.index_depth, f.thumb_up, f.sideways
     )
 }
 
@@ -210,6 +236,7 @@ fn hand_gesture(hand: &[f32], is_right: bool) -> Option<Gesture> {
         [true, true, true, true] if fingers.sideways => Some(Gesture::SidewaysPalm),
         [true, true, true, true] => Some(Gesture::OpenPalm),
         [true, true, false, false] => Some(Gesture::Peace),
+        [true, false, false, false] if fingers.finger_gun() => Some(Gesture::FingerGun),
         [true, false, false, false] if fingers.l_shape() && is_right => Some(Gesture::Love),
         [true, false, false, false] if fingers.l_shape() => Some(Gesture::Loser),
         [true, false, false, false] => Some(Gesture::Point),
@@ -259,10 +286,12 @@ fn fingers(p: &[Point; HAND_LANDMARKS]) -> Fingers {
     let wrist = p[0];
     let extended = |tip: usize, pip: usize| p[tip].dist(wrist) > p[pip].dist(wrist);
     let palm_length = wrist.dist(p[9]);
+    let index = p[5].to(p[8]);
 
     Fingers {
         thumb_spread: p[4].dist(p[9]) / palm_length.max(f32::EPSILON),
-        thumb_index_cos: p[2].to(p[4]).cos(p[5].to(p[8])),
+        thumb_index_cos: p[2].to(p[4]).cos(index),
+        index_depth: index.z.abs() / index.dist(ORIGIN).max(f32::EPSILON),
         thumb_up: p[4].y < p[2].y,
         long: [
             extended(8, 6),
@@ -376,6 +405,23 @@ mod tests {
         assert_eq!(classify(&thumb_out(&point), &[true], None), Gesture::Love);
         assert_eq!(classify(&point_thumb_up, &[], None), Gesture::Point);
         assert_eq!(classify(&point, &[], None), Gesture::Point);
+    }
+
+    /// Tilts the index finger of a flat hand so it aims along the camera axis.
+    fn index_at_camera(hand: &[f32]) -> Vec<f32> {
+        let mut hand = hand.to_vec();
+        hand[18..27].copy_from_slice(&[
+            -0.03, -0.09, -0.03, -0.03, -0.09, -0.05, -0.03, -0.09, -0.07,
+        ]);
+        hand
+    }
+
+    #[test]
+    fn finger_gun_aims_at_camera() {
+        let gun = index_at_camera(&thumb_out(&hand([true, false, false, false], None)));
+
+        assert_eq!(classify(&gun, &[], None), Gesture::FingerGun);
+        assert_eq!(classify(&gun, &[true], None), Gesture::FingerGun);
     }
 
     #[test]
