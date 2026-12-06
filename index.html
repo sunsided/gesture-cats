@@ -85,13 +85,21 @@
     const m = MEMES[gesture];
     const pool = m.cats.length > 1 ? m.cats.filter((c) => c !== lastCat) : m.cats;
     const c = lastCat = pool[Math.floor(Math.random() * pool.length)];
+    pending = c.own ? { emoji: "", caption: "" } : m;
     $("meme").src = c.src;
     $("meme").alt = `Cat meme: ${m.caption}`;
-    $("emoji").textContent = c.own ? "" : m.emoji;
-    $("caption").textContent = c.own ? "" : m.caption;
   }
+  // Overlay waits for the new image so a caption never sits on the previous cat.
+  let pending = null;
+  $("meme").addEventListener("load", () => {
+    $("emoji").textContent = pending.emoji;
+    $("caption").textContent = pending.caption;
+  });
   // Emoji doubles as fallback when cataas.com is unreachable.
-  $("meme").addEventListener("error", () => { $("emoji").textContent ||= "🐱"; });
+  $("meme").addEventListener("error", () => {
+    $("emoji").textContent = pending.emoji || "🐱";
+    $("caption").textContent = pending.caption;
+  });
   show("neutral");
 
   function blend(face, name) {
