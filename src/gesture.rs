@@ -1,8 +1,9 @@
 //! Gesture classification from MediaPipe hand world landmarks and face blendshapes.
 //!
 //! Finger state is decided from distances in metric world coordinates, so the result
-//! does not depend on the camera aspect ratio, on hand rotation within the image plane,
-//! or on which hand is used (a mirrored preview flips handedness).
+//! does not depend on the camera aspect ratio or on hand rotation within the image plane.
+//! Finger shape reads the same with either hand; only the L uses handedness, to tell
+//! [`Gesture::Loser`] (left) from [`Gesture::Love`] (right).
 
 /// Number of landmarks MediaPipe reports per hand.
 pub const HAND_LANDMARKS: usize = 21;
@@ -33,7 +34,7 @@ const GUN_THUMB_MIN_SPREAD: f32 = 0.55;
 /// Value of [`Fingers::thumb_spread`] above which the thumb counts as extended.
 const THUMB_EXTENDED_RATIO: f32 = 0.65;
 
-/// A recognised gesture. Each variant maps to one cat meme in the front end.
+/// A recognised gesture. Each variant maps to a pool of cat memes in the front end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gesture {
     /// Nothing recognised: no hand pose and a neutral face.
