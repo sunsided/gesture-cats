@@ -7,6 +7,9 @@
 /// Number of landmarks MediaPipe reports per hand.
 pub const HAND_LANDMARKS: usize = 21;
 
+/// Number of `f32` values one hand occupies in the flat landmark slice.
+const HAND_FLOATS: usize = 3 * HAND_LANDMARKS;
+
 /// Blendshape score above which a face expression counts as present (range `0.0..=1.0`).
 const BLENDSHAPE_THRESHOLD: f32 = 0.5;
 
@@ -18,8 +21,10 @@ const THUMB_EXTENDED_RATIO: f32 = 0.65;
 pub enum Gesture {
     /// Nothing recognised: no hand pose and a neutral face.
     Neutral,
-    /// All four fingers extended, like a wave.
+    /// All four fingers extended and pointing up, like a wave.
     OpenPalm,
+    /// All four fingers extended and pointing sideways, like offering a handshake.
+    SidewaysPalm,
     /// All fingers curled, thumb tucked or not pointing up.
     Fist,
     /// Fingers curled, thumb extended and pointing up.
@@ -30,8 +35,12 @@ pub enum Gesture {
     Point,
     /// Mouth wide open (blendshape `jawOpen`).
     Shocked,
-    /// Both eyes closed (blendshapes `eyeBlinkLeft` and `eyeBlinkRight`).
-    Sleepy,
+    /// Broad smile (blendshapes `mouthSmileLeft` and `mouthSmileRight`).
+    Smile,
+    /// Two open palms raised together.
+    Praise,
+    /// Two fists, ready to box.
+    Brawl,
 }
 
 impl Gesture {
@@ -41,12 +50,15 @@ impl Gesture {
         match self {
             Self::Neutral => "neutral",
             Self::OpenPalm => "open_palm",
+            Self::SidewaysPalm => "sideways_palm",
             Self::Fist => "fist",
             Self::ThumbsUp => "thumbs_up",
             Self::Peace => "peace",
             Self::Point => "point",
             Self::Shocked => "shocked",
-            Self::Sleepy => "sleepy",
+            Self::Smile => "smile",
+            Self::Praise => "praise",
+            Self::Brawl => "brawl",
         }
     }
 }
@@ -56,10 +68,10 @@ impl Gesture {
 pub struct Face {
     /// How far the jaw is open.
     pub jaw_open: f32,
-    /// Blink score of the left eye.
-    pub blink_left: f32,
-    /// Blink score of the right eye.
-    pub blink_right: f32,
+    /// Smile score of the left mouth corner.
+    pub smile_left: f32,
+    /// Smile score of the right mouth corner.
+    pub smile_right: f32,
 }
 
 /// A 3D point in MediaPipe world coordinates (metres, y pointing down).
@@ -90,17 +102,36 @@ struct Fingers {
     thumb_up: bool,
     /// Index, middle, ring and pinky extended, in that order.
     long: [bool; 4],
+    /// The hand points more horizontally than vertically (wrist to middle-finger knuckle).
+    sideways: bool,
 }
 
 /// Classifies one frame.
 ///
-/// `hand` holds the flat `[x, y, z]` world landmarks of one hand (`3 * 21` values) or is
-/// empty when no hand is visible. Hand poses take priority over face expressions.
+/// `hands` holds the flat `[x, y, z]` world landmarks of zero, one or two hands
+/// (`3 * 21` values each); a trailing partial hand is ignored. Two-hand gestures take
+/// priority over one-hand poses, which take priority over face expressions.
 #[must_use]
-pub fn classify(hand: &[f32], face: Option<Face>) -> Gesture {
-    hand_gesture(hand)
+pub fn classify(hands: &[f32], face: Option<Face>) -> Gesture {
+    let (whole_hands, _) = hands.as_chunks::<HAND_FLOATS>();
+    let poses: Vec<Option<Gesture>> = whole_hands
+        .iter()
+        .map(|h| hand_gesture(h.as_slice()))
+        .collect();
+
+    two_hand_gesture(&poses)
+        .or_else(|| poses.iter().flatten().next().copied())
         .or_else(|| face.and_then(face_gesture))
         .unwrap_or(Gesture::Neutral)
+}
+
+/// Combines two hands showing the same pose into a two-hand gesture.
+fn two_hand_gesture(poses: &[Option<Gesture>]) -> Option<Gesture> {
+    match poses {
+        [Some(Gesture::OpenPalm), Some(Gesture::OpenPalm)] => Some(Gesture::Praise),
+        [Some(Gesture::Fist), Some(Gesture::Fist)] => Some(Gesture::Brawl),
+        _ => None,
+    }
 }
 
 /// Classifies the hand pose, or `None` if no hand is given or the pose is unknown.
@@ -109,6 +140,7 @@ fn hand_gesture(hand: &[f32]) -> Option<Gesture> {
     let fingers = fingers(&points);
 
     match fingers.long {
+        [true, true, true, true] if fingers.sideways => Some(Gesture::SidewaysPalm),
         [true, true, true, true] => Some(Gesture::OpenPalm),
         [true, true, false, false] => Some(Gesture::Peace),
         [true, false, false, false] => Some(Gesture::Point),
@@ -126,15 +158,14 @@ fn face_gesture(face: Face) -> Option<Gesture> {
         return Some(Gesture::Shocked);
     }
 
-    let eyes_closed =
-        face.blink_left > BLENDSHAPE_THRESHOLD && face.blink_right > BLENDSHAPE_THRESHOLD;
+    let smiling = face.smile_left > BLENDSHAPE_THRESHOLD && face.smile_right > BLENDSHAPE_THRESHOLD;
 
-    eyes_closed.then_some(Gesture::Sleepy)
+    smiling.then_some(Gesture::Smile)
 }
 
 /// Turns the flat coordinate slice into points, or `None` unless it holds exactly one hand.
 fn parse_hand(hand: &[f32]) -> Option<[Point; HAND_LANDMARKS]> {
-    if hand.len() != 3 * HAND_LANDMARKS {
+    if hand.len() != HAND_FLOATS {
         return None;
     }
 
@@ -169,6 +200,7 @@ fn fingers(p: &[Point; HAND_LANDMARKS]) -> Fingers {
             extended(16, 14),
             extended(20, 18),
         ],
+        sideways: (p[9].x - wrist.x).abs() > (p[9].y - wrist.y).abs(),
     }
 }
 
@@ -189,6 +221,15 @@ mod tests {
         }
 
         p.into_iter().flatten().collect()
+    }
+
+    /// Rotates a flat hand by 90 degrees in the image plane so upright fingers point sideways.
+    fn rotate(hand: &[f32]) -> Vec<f32> {
+        hand.as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|&[x, y, z]| [-y, x, z])
+            .collect()
     }
 
     /// Converts a finger index to `f32` for coordinate arithmetic.
@@ -250,6 +291,34 @@ mod tests {
     }
 
     #[test]
+    fn sideways_open_palm() {
+        let palm = hand([true; 4], Some(true));
+        let fist = hand([false; 4], None);
+
+        assert_eq!(classify(&rotate(&palm), None), Gesture::SidewaysPalm);
+        assert_eq!(classify(&rotate(&fist), None), Gesture::Fist);
+    }
+
+    #[test]
+    fn two_hand_gestures() {
+        let palm = hand([true; 4], Some(true));
+        let fist = hand([false; 4], None);
+        let point = hand([true, false, false, false], None);
+        let unknown = hand([false, true, true, true], None);
+
+        assert_eq!(
+            classify(&[palm.clone(), palm.clone()].concat(), None),
+            Gesture::Praise
+        );
+        assert_eq!(
+            classify(&[fist.clone(), fist.clone()].concat(), None),
+            Gesture::Brawl
+        );
+        assert_eq!(classify(&[palm, fist].concat(), None), Gesture::OpenPalm);
+        assert_eq!(classify(&[unknown, point].concat(), None), Gesture::Point);
+    }
+
+    #[test]
     fn unknown_hand_pose_falls_back_to_face() {
         let face = Face {
             jaw_open: 0.9,
@@ -268,19 +337,19 @@ mod tests {
             jaw_open: 0.8,
             ..Face::default()
         };
-        let sleepy = Face {
-            blink_left: 0.7,
-            blink_right: 0.6,
+        let smile = Face {
+            smile_left: 0.7,
+            smile_right: 0.6,
             ..Face::default()
         };
-        let wink = Face {
-            blink_left: 0.9,
+        let smirk = Face {
+            smile_left: 0.9,
             ..Face::default()
         };
 
         assert_eq!(classify(&[], Some(shocked)), Gesture::Shocked);
-        assert_eq!(classify(&[], Some(sleepy)), Gesture::Sleepy);
-        assert_eq!(classify(&[], Some(wink)), Gesture::Neutral);
+        assert_eq!(classify(&[], Some(smile)), Gesture::Smile);
+        assert_eq!(classify(&[], Some(smirk)), Gesture::Neutral);
         assert_eq!(classify(&[], None), Gesture::Neutral);
     }
 

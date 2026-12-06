@@ -42,7 +42,7 @@
     </div>
   </div>
   <p id="status" role="status">Camera stays in your browser; nothing is uploaded.</p>
-  <p class="legend">Try: ✋ open palm · ✊ fist · 👍 thumbs up · ✌️ peace · ☝️ point · 😮 open mouth · 😴 close both eyes</p>
+  <p class="legend">Try: ✋ open palm · 🫱 sideways palm · 🙌 two palms · ✊ fist · 🥊 two fists · 👍 thumbs up · ✌️ peace · ☝️ point · 😮 open mouth · 😁 big smile</p>
 </main>
 <script type="module">
   import init, { Recognizer } from "./pkg/gesture_cats.js";
@@ -50,33 +50,37 @@
 
   const MP_WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm";
   const MODELS = "https://storage.googleapis.com/mediapipe-models";
-  // Fixed cataas.com IDs so each gesture always shows the same cat.
+  // cataas.com cats get the gesture's emoji and caption on top; own memes already carry theirs.
+  const cat = (id) => ({ src: `https://cataas.com/cat/${id}` });
+  const own = (path) => ({ src: path, own: true });
+  // Each gesture shows a random cat from its pool, preferring cats doing the same gesture.
   const MEMES = {
-    neutral:   { id: "u0RWhF7RB5CjdXKt", emoji: "",   caption: "waiting…" },
-    open_palm: { id: "CKk5Sc16noSaADRk", emoji: "✋", caption: "hiii" },
-    fist:      { id: "3mEJCz1Oj7l1E2tm", emoji: "✊", caption: "fight me" },
-    thumbs_up: { id: "5w3BlQo4wqJTLDJk", emoji: "👍", caption: "purrfect" },
-    peace:     { id: "05Xd4JtN14983pns", emoji: "✌️", caption: "peace out" },
-    point:     { id: "iURtVlhCpbZfBgNP", emoji: "☝️", caption: "hmm, actually" },
-    shocked:   { id: "bgOtqq1YmQ3fxTeH", emoji: "😮", caption: "WHAT" },
-    sleepy:    { id: "0RU7ZkgzyvWv8UJG", emoji: "😴", caption: "do not disturb" },
+    neutral:       { emoji: "",   caption: "waiting…",      cats: [cat("u0RWhF7RB5CjdXKt"), cat("dBLlX9JyKpTwcH0L")] },
+    open_palm:     { emoji: "✋", caption: "hiii",          cats: [own("memes/wave.png"), cat("CKk5Sc16noSaADRk"), cat("YxnCTP5xFpXJfUFC"), cat("uq5KqqiF0qpgTQVA")] },
+    sideways_palm: { emoji: "🫱", caption: "hollo",         cats: [own("memes/hollo.jpg")] },
+    praise:        { emoji: "🙌", caption: "praise be",     cats: [cat("wTupgyHVWA0JR9in")] },
+    fist:          { emoji: "✊", caption: "fight me",      cats: [cat("3mEJCz1Oj7l1E2tm"), { src: "memes/fist-bump.jpg" }, cat("FQe2C1NxxIO51tnJ"), cat("VqZQhPo7jZcu1rBh")] },
+    brawl:         { emoji: "🥊", caption: "square up",     cats: [cat("m5IV98pnZKsgPiSu"), cat("JU9M9awNjK15m4yW"), cat("kyxrtaVsdSkOpmrJ")] },
+    thumbs_up:     { emoji: "👍", caption: "purrfect",      cats: [cat("JhgIOQzpilcKMu6Q"), cat("5w3BlQo4wqJTLDJk")] },
+    peace:         { emoji: "✌️", caption: "peace out",     cats: [cat("05Xd4JtN14983pns"), cat("bUQvYwL24tiNJkG6")] },
+    point:         { emoji: "☝️", caption: "hmm, actually", cats: [cat("iURtVlhCpbZfBgNP"), cat("820KPMvhxHrrOwT3")] },
+    shocked:       { emoji: "😮", caption: "WHAT",          cats: [cat("bgOtqq1YmQ3fxTeH"), cat("aAZvpzuvIspNZB3H"), cat("4a0f5958-b887-447c-858c-bd80986233b3"), cat("jA2Ur6xXfJC5TGhO")] },
+    smile:         { emoji: "😏", caption: "heh",           cats: [cat("i6IWkJ4MzJiW3iNx"), cat("q7mJuNyrzGDoC1XS"), cat("tz09NSbSfzPjmYVP"), cat("Y5sa4SJv5hDVCQfp")] },
   };
 
   const $ = (id) => document.getElementById(id);
   const video = $("video"), overlay = $("overlay"), status = $("status");
-  const images = Object.fromEntries(Object.entries(MEMES).map(([k, m]) => {
-    const img = new Image();
-    img.src = `https://cataas.com/cat/${m.id}`;
-    return [k, img];
-  }));
+  for (const m of Object.values(MEMES)) for (const c of m.cats) new Image().src = c.src;
 
+  let lastCat = null;
   function show(gesture) {
     const m = MEMES[gesture];
-    const img = images[gesture];
-    $("meme").src = img.src;
+    const pool = m.cats.length > 1 ? m.cats.filter((c) => c !== lastCat) : m.cats;
+    const c = lastCat = pool[Math.floor(Math.random() * pool.length)];
+    $("meme").src = c.src;
     $("meme").alt = `Cat meme: ${m.caption}`;
-    $("emoji").textContent = m.emoji;
-    $("caption").textContent = m.caption;
+    $("emoji").textContent = c.own ? "" : m.emoji;
+    $("caption").textContent = c.own ? "" : m.caption;
   }
   // Emoji doubles as fallback when cataas.com is unreachable.
   $("meme").addEventListener("error", () => { $("emoji").textContent ||= "🐱"; });
@@ -95,7 +99,7 @@
       const [hands, faces] = await Promise.all([
         HandLandmarker.createFromOptions(fileset, {
           baseOptions: { ...base, modelAssetPath: `${MODELS}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task` },
-          runningMode: "VIDEO", numHands: 1,
+          runningMode: "VIDEO", numHands: 2,
         }),
         FaceLandmarker.createFromOptions(fileset, {
           baseOptions: { ...base, modelAssetPath: `${MODELS}/face_landmarker/face_landmarker/float16/1/face_landmarker.task` },
@@ -131,11 +135,10 @@
       const now = performance.now();
       const h = hands.detectForVideo(video, now);
       const f = faces.detectForVideo(video, now);
-      const world = h.worldLandmarks[0] ?? [];
       const face = f.faceBlendshapes[0];
       const gesture = recognizer.update(
-        new Float32Array(world.flatMap((p) => [p.x, p.y, p.z])),
-        !!face, blend(face, "jawOpen"), blend(face, "eyeBlinkLeft"), blend(face, "eyeBlinkRight"),
+        new Float32Array(h.worldLandmarks.flat().flatMap((p) => [p.x, p.y, p.z])),
+        !!face, blend(face, "jawOpen"), blend(face, "mouthSmileLeft"), blend(face, "mouthSmileRight"),
       );
       if (gesture !== shown) show(shown = gesture);
 

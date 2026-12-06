@@ -52,23 +52,23 @@ impl Recognizer {
 
     /// Feeds one frame and returns the name of the stable gesture.
     ///
-    /// `hand` holds the flat `[x, y, z]` world landmarks of one hand, or is empty. `has_face`
+    /// `hands` holds the flat `[x, y, z]` world landmarks of up to two hands. `has_face`
     /// is `false` when no face was detected; the blendshape scores are ignored then.
     pub fn update(
         &mut self,
-        hand: &[f32],
+        hands: &[f32],
         has_face: bool,
         jaw_open: f32,
-        blink_left: f32,
-        blink_right: f32,
+        smile_left: f32,
+        smile_right: f32,
     ) -> String {
         let face = has_face.then_some(Face {
             jaw_open,
-            blink_left,
-            blink_right,
+            smile_left,
+            smile_right,
         });
 
-        self.push(classify(hand, face)).name().to_owned()
+        self.push(classify(hands, face)).name().to_owned()
     }
 }
 

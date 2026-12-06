@@ -6,15 +6,20 @@ MediaPipe (hand + face landmarker) turns each camera frame into landmarks; a Rus
 compiled to WebAssembly classifies them into a gesture and debounces it, and the page shows
 the matching cat from [cataas.com](https://cataas.com). The camera never leaves the browser.
 
-| Gesture | Cat |
+Each gesture shows a random cat from its pool, mostly cats doing the same gesture:
+
+| Gesture | Caption |
 |---|---|
 | ✋ open palm | hiii |
+| 🫱 open palm, sideways | hollo |
+| 🙌 two open palms | praise be |
 | ✊ fist | fight me |
+| 🥊 two fists | square up |
 | 👍 thumbs up | purrfect |
 | ✌️ peace | peace out |
 | ☝️ point | hmm, actually |
 | 😮 open mouth | WHAT |
-| 😴 both eyes closed | do not disturb |
+| 😁 big smile | heh |
 
 ## Run locally
 
