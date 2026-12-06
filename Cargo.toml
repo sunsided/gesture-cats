@@ -1,0 +1,26 @@
+[package]
+name = "gesture-cats"
+version = "0.1.0"
+edition = "2024"
+description = "Webcam gesture recognition that maps hand and face gestures to cat memes."
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "0.2"
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+missing_docs_in_private_items = "warn"
+mod_module_files = "deny"
+
+[profile.release]
+opt-level = "s"
+lto = true

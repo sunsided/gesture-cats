@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gesture Cats</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐱</text></svg>">
+<style>
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+  body { margin: 0; min-height: 100vh; background: #1b1022; color: #f3e9ff; display: grid; place-items: center; }
+  main { width: min(1200px, 96vw); }
+  h1 { margin: .5rem 0; font-size: 1.4rem; }
+  .panes { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  @media (max-width: 700px) { .panes { grid-template-columns: 1fr; } }
+  .pane { position: relative; aspect-ratio: 4 / 3; background: #000; border-radius: 12px; overflow: hidden; }
+  .label { position: absolute; top: .5rem; left: .75rem; font-size: .85rem; opacity: .8; z-index: 2; text-shadow: 0 1px 3px #000; }
+  video, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  #meme { width: 100%; height: 100%; object-fit: cover; }
+  #emoji { position: absolute; left: 50%; top: 50%; translate: -50% -50%; font-size: 7rem; filter: drop-shadow(0 4px 8px #0008); }
+  #caption { position: absolute; bottom: .75rem; width: 100%; text-align: center; font: 700 1.8rem Impact, sans-serif; color: #fff; -webkit-text-stroke: 1.5px #000; text-transform: uppercase; }
+  button { font: inherit; font-size: 1.1rem; padding: .6rem 1.4rem; border-radius: 999px; border: 0; background: #d63af9; color: #fff; cursor: pointer; }
+  #start { position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content; z-index: 3; }
+  #status { min-height: 1.5em; margin: .75rem 0; }
+  .legend { opacity: .75; font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Gesture Cats</h1>
+  <div class="panes">
+    <div class="pane">
+      <span class="label">Camera</span>
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <button id="start">Start camera</button>
+    </div>
+    <div class="pane">
+      <span class="label">Meme</span>
+      <img id="meme" alt="">
+      <div id="emoji" aria-hidden="true"></div>
+      <div id="caption"></div>
+    </div>
+  </div>
+  <p id="status" role="status">Camera stays in your browser; nothing is uploaded.</p>
+  <p class="legend">Try: ✋ open palm · ✊ fist · 👍 thumbs up · ✌️ peace · ☝️ point · 😮 open mouth · 😴 close both eyes</p>
+</main>
+<script type="module">
+  import init, { Recognizer } from "./pkg/gesture_cats.js";
+  import { FilesetResolver, HandLandmarker, FaceLandmarker, DrawingUtils } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/vision_bundle.mjs";
+
+  const MP_WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm";
+  const MODELS = "https://storage.googleapis.com/mediapipe-models";
+  // Fixed cataas.com IDs so each gesture always shows the same cat.
+  const MEMES = {
+    neutral:   { id: "u0RWhF7RB5CjdXKt", emoji: "",   caption: "waiting…" },
+    open_palm: { id: "CKk5Sc16noSaADRk", emoji: "✋", caption: "hiii" },
+    fist:      { id: "3mEJCz1Oj7l1E2tm", emoji: "✊", caption: "fight me" },
+    thumbs_up: { id: "5w3BlQo4wqJTLDJk", emoji: "👍", caption: "purrfect" },
+    peace:     { id: "05Xd4JtN14983pns", emoji: "✌️", caption: "peace out" },
+    point:     { id: "iURtVlhCpbZfBgNP", emoji: "☝️", caption: "hmm, actually" },
+    shocked:   { id: "bgOtqq1YmQ3fxTeH", emoji: "😮", caption: "WHAT" },
+    sleepy:    { id: "0RU7ZkgzyvWv8UJG", emoji: "😴", caption: "do not disturb" },
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const video = $("video"), overlay = $("overlay"), status = $("status");
+  const images = Object.fromEntries(Object.entries(MEMES).map(([k, m]) => {
+    const img = new Image();
+    img.src = `https://cataas.com/cat/${m.id}`;
+    return [k, img];
+  }));
+
+  function show(gesture) {
+    const m = MEMES[gesture];
+    const img = images[gesture];
+    $("meme").src = img.src;
+    $("meme").alt = `Cat meme: ${m.caption}`;
+    $("emoji").textContent = m.emoji;
+    $("caption").textContent = m.caption;
+  }
+  // Emoji doubles as fallback when cataas.com is unreachable.
+  $("meme").addEventListener("error", () => { $("emoji").textContent ||= "🐱"; });
+  show("neutral");
+
+  function blend(face, name) {
+    return face?.categories.find((c) => c.categoryName === name)?.score ?? 0;
+  }
+
+  async function start() {
+    $("start").disabled = true;
+    try {
+      status.textContent = "Loading models…";
+      const [, fileset] = await Promise.all([init(), FilesetResolver.forVisionTasks(MP_WASM)]);
+      const base = { delegate: "GPU" };
+      const [hands, faces] = await Promise.all([
+        HandLandmarker.createFromOptions(fileset, {
+          baseOptions: { ...base, modelAssetPath: `${MODELS}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task` },
+          runningMode: "VIDEO", numHands: 1,
+        }),
+        FaceLandmarker.createFromOptions(fileset, {
+          baseOptions: { ...base, modelAssetPath: `${MODELS}/face_landmarker/face_landmarker/float16/1/face_landmarker.task` },
+          runningMode: "VIDEO", numFaces: 1, outputFaceBlendshapes: true,
+        }),
+      ]);
+
+      status.textContent = "Requesting camera…";
+      video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+      await video.play();
+      $("start").remove();
+      status.textContent = "Show a gesture!";
+      loop(new Recognizer(4), hands, faces);
+    } catch (err) {
+      console.error(err);
+      status.textContent = err.name === "NotAllowedError"
+        ? "Camera access denied. Allow it in the browser and reload."
+        : `Could not start: ${err.message}`;
+      $("start").disabled = false;
+    }
+  }
+
+  function loop(recognizer, hands, faces) {
+    const ctx = overlay.getContext("2d");
+    const draw = new DrawingUtils(ctx);
+    let shown = "neutral", lastTime = -1;
+
+    function frame() {
+      requestAnimationFrame(frame);
+      if (video.currentTime === lastTime) return;
+      lastTime = video.currentTime;
+
+      const now = performance.now();
+      const h = hands.detectForVideo(video, now);
+      const f = faces.detectForVideo(video, now);
+      const world = h.worldLandmarks[0] ?? [];
+      const face = f.faceBlendshapes[0];
+      const gesture = recognizer.update(
+        new Float32Array(world.flatMap((p) => [p.x, p.y, p.z])),
+        !!face, blend(face, "jawOpen"), blend(face, "eyeBlinkLeft"), blend(face, "eyeBlinkRight"),
+      );
+      if (gesture !== shown) show(shown = gesture);
+
+      overlay.width = video.videoWidth;
+      overlay.height = video.videoHeight;
+      for (const lm of h.landmarks) {
+        draw.drawConnectors(lm, HandLandmarker.HAND_CONNECTIONS, { color: "#ffd84a", lineWidth: 3 });
+        draw.drawLandmarks(lm, { color: "#d63af9", radius: 3 });
+      }
+    }
+    frame();
+  }
+
+  $("start").addEventListener("click", start);
+</script>
+</body>
+</html>
