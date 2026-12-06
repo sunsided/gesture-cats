@@ -18,6 +18,7 @@ Each gesture shows a random cat from its pool, mostly cats doing the same gestur
 | 👍 thumbs up | purrfect |
 | ✌️ peace | peace out |
 | ☝️ point | hmm, actually |
+| 🫵 L (index + thumb) | loser |
 | 😮 open mouth | WHAT |
 | 😁 big smile | heh |
 

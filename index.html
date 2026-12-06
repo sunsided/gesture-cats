@@ -16,7 +16,7 @@
   .label { position: absolute; top: .5rem; left: .75rem; font-size: .85rem; opacity: .8; z-index: 2; text-shadow: 0 1px 3px #000; }
   video, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
   #meme { width: 100%; height: 100%; object-fit: cover; }
-  #emoji { position: absolute; left: 50%; top: 50%; translate: -50% -50%; font-size: 7rem; filter: drop-shadow(0 4px 8px #0008); }
+  #emoji { position: absolute; right: .75rem; top: .5rem; font-size: 4rem; filter: drop-shadow(0 4px 8px #0008); }
   #caption { position: absolute; bottom: .75rem; width: 100%; text-align: center; font: 700 1.8rem Impact, sans-serif; color: #fff; -webkit-text-stroke: 1.5px #000; text-transform: uppercase; }
   button { font: inherit; font-size: 1.1rem; padding: .6rem 1.4rem; border-radius: 999px; border: 0; background: #d63af9; color: #fff; cursor: pointer; }
   #start { position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content; z-index: 3; }
@@ -42,7 +42,7 @@
     </div>
   </div>
   <p id="status" role="status">Camera stays in your browser; nothing is uploaded.</p>
-  <p class="legend">Try: ✋ open palm · 🫱 sideways palm · 🙌 two palms · ✊ fist · 🥊 two fists · 👍 thumbs up · ✌️ peace · ☝️ point · 😮 open mouth · 😁 big smile</p>
+  <p class="legend">Try: ✋ open palm · 🫱 sideways palm · 🙌 two palms · ✊ fist · 🥊 two fists · 👍 thumbs up · ✌️ peace · ☝️ point · 🫵 L for loser · 😮 open mouth · 😁 big smile</p>
 </main>
 <script type="module">
   import init, { Recognizer } from "./pkg/gesture_cats.js";
@@ -63,6 +63,7 @@
     brawl:         { emoji: "🥊", caption: "square up",     cats: [cat("m5IV98pnZKsgPiSu"), cat("JU9M9awNjK15m4yW"), cat("kyxrtaVsdSkOpmrJ")] },
     thumbs_up:     { emoji: "👍", caption: "purrfect",      cats: [cat("JhgIOQzpilcKMu6Q"), cat("5w3BlQo4wqJTLDJk")] },
     peace:         { emoji: "✌️", caption: "peace out",     cats: [cat("05Xd4JtN14983pns"), cat("bUQvYwL24tiNJkG6")] },
+    loser:         { emoji: "🫵", caption: "loser",         cats: [cat("GILRuBVxMjB0htly"), cat("qzdcuq6ZmUViT6wQ"), cat("c8jVm5EkJTB2Llwp"), cat("y0K5oX101g33eNeJ")] },
     point:         { emoji: "☝️", caption: "hmm, actually", cats: [cat("iURtVlhCpbZfBgNP"), cat("820KPMvhxHrrOwT3")] },
     shocked:       { emoji: "😮", caption: "WHAT",          cats: [cat("bgOtqq1YmQ3fxTeH"), cat("aAZvpzuvIspNZB3H"), cat("4a0f5958-b887-447c-858c-bd80986233b3"), cat("jA2Ur6xXfJC5TGhO")] },
     smile:         { emoji: "😏", caption: "heh",           cats: [cat("i6IWkJ4MzJiW3iNx"), cat("q7mJuNyrzGDoC1XS"), cat("tz09NSbSfzPjmYVP"), cat("Y5sa4SJv5hDVCQfp")] },

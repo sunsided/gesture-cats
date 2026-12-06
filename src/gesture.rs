@@ -13,6 +13,11 @@ const HAND_FLOATS: usize = 3 * HAND_LANDMARKS;
 /// Blendshape score above which a face expression counts as present (range `0.0..=1.0`).
 const BLENDSHAPE_THRESHOLD: f32 = 0.5;
 
+/// Cosine of the thumb-to-index angle below which the two form an L (angle above ~37 degrees).
+///
+/// Measured on a real L: world landmarks put the angle at cos 0.52 to 0.65, not near 0.
+const L_SHAPE_MAX_COS: f32 = 0.8;
+
 /// Thumb tip to middle-finger MCP distance, relative to palm length, above which the thumb is extended.
 const THUMB_EXTENDED_RATIO: f32 = 0.65;
 
@@ -33,6 +38,8 @@ pub enum Gesture {
     Peace,
     /// Only the index finger extended.
     Point,
+    /// Index finger and thumb extended at roughly a right angle: L for loser.
+    Loser,
     /// Mouth wide open (blendshape `jawOpen`).
     Shocked,
     /// Broad smile (blendshapes `mouthSmileLeft` and `mouthSmileRight`).
@@ -55,6 +62,7 @@ impl Gesture {
             Self::ThumbsUp => "thumbs_up",
             Self::Peace => "peace",
             Self::Point => "point",
+            Self::Loser => "loser",
             Self::Shocked => "shocked",
             Self::Smile => "smile",
             Self::Praise => "praise",
@@ -86,6 +94,27 @@ struct Point {
 }
 
 impl Point {
+    /// Vector from `self` to `to`.
+    fn to(self, to: Self) -> Self {
+        Self {
+            x: to.x - self.x,
+            y: to.y - self.y,
+            z: to.z - self.z,
+        }
+    }
+
+    /// Cosine of the angle between `self` and `other`, both read as vectors.
+    fn cos(self, other: Self) -> f32 {
+        let origin = Self {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        };
+        let dot = self.x * other.x + self.y * other.y + self.z * other.z;
+
+        dot / (self.dist(origin) * other.dist(origin)).max(f32::EPSILON)
+    }
+
     /// Euclidean distance to `other`.
     fn dist(self, other: Self) -> f32 {
         ((self.x - other.x).powi(2) + (self.y - other.y).powi(2) + (self.z - other.z).powi(2))
@@ -95,6 +124,10 @@ impl Point {
 
 /// Which digits of a hand are extended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent per-frame hand features matched as a pattern, not a state machine"
+)]
 struct Fingers {
     /// Thumb extended away from the palm.
     thumb: bool,
@@ -102,6 +135,8 @@ struct Fingers {
     thumb_up: bool,
     /// Index, middle, ring and pinky extended, in that order.
     long: [bool; 4],
+    /// Thumb and index finger point in clearly different directions, as in an L.
+    l_shape: bool,
     /// The hand points more horizontally than vertically (wrist to middle-finger knuckle).
     sideways: bool,
 }
@@ -143,6 +178,7 @@ fn hand_gesture(hand: &[f32]) -> Option<Gesture> {
         [true, true, true, true] if fingers.sideways => Some(Gesture::SidewaysPalm),
         [true, true, true, true] => Some(Gesture::OpenPalm),
         [true, true, false, false] => Some(Gesture::Peace),
+        [true, false, false, false] if fingers.thumb && fingers.l_shape => Some(Gesture::Loser),
         [true, false, false, false] => Some(Gesture::Point),
         [false, false, false, false] if fingers.thumb && fingers.thumb_up => {
             Some(Gesture::ThumbsUp)
@@ -200,6 +236,7 @@ fn fingers(p: &[Point; HAND_LANDMARKS]) -> Fingers {
             extended(16, 14),
             extended(20, 18),
         ],
+        l_shape: p[2].to(p[4]).cos(p[5].to(p[8])) < L_SHAPE_MAX_COS,
         sideways: (p[9].x - wrist.x).abs() > (p[9].y - wrist.y).abs(),
     }
 }
@@ -288,6 +325,23 @@ mod tests {
                 "{long:?} {thumb:?}"
             );
         }
+    }
+
+    /// Moves the thumb of a flat hand straight out sideways, at a right angle to the fingers.
+    fn thumb_out(hand: &[f32]) -> Vec<f32> {
+        let mut hand = hand.to_vec();
+        hand[9..15].copy_from_slice(&[-0.08, -0.04, 0.0, -0.12, -0.04, 0.0]);
+        hand
+    }
+
+    #[test]
+    fn l_for_loser() {
+        let point = hand([true, false, false, false], None);
+        let point_thumb_up = hand([true, false, false, false], Some(true));
+
+        assert_eq!(classify(&thumb_out(&point), None), Gesture::Loser);
+        assert_eq!(classify(&point_thumb_up, None), Gesture::Point);
+        assert_eq!(classify(&point, None), Gesture::Point);
     }
 
     #[test]
