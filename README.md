@@ -18,7 +18,8 @@ Each gesture shows a random cat from its pool, mostly cats doing the same gestur
 | 👍 thumbs up | purrfect |
 | ✌️ peace | peace out |
 | ☝️ point | hmm, actually |
-| 🫵 L (index + thumb) | loser |
+| 🫵 L with the left hand | loser |
+| 🫶 L with the right hand | L is for love |
 | 😮 open mouth | WHAT |
 | 😁 big smile | heh |
 
@@ -29,5 +30,7 @@ cargo test
 wasm-pack build --target web --release --no-typescript
 python3 -m http.server   # then open http://localhost:8000
 ```
+
+Append `?debug` to the URL to see the classifier's per-hand features live.
 
 Pushes to `main` deploy to GitHub Pages via `.github/workflows/pages.yml`.

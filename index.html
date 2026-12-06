@@ -22,6 +22,7 @@
   #start { position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content; z-index: 3; }
   #status { min-height: 1.5em; margin: .75rem 0; }
   .legend { opacity: .75; font-size: .9rem; }
+  #debug { font-size: .8rem; opacity: .85; white-space: pre-wrap; }
 </style>
 </head>
 <body>
@@ -42,10 +43,11 @@
     </div>
   </div>
   <p id="status" role="status">Camera stays in your browser; nothing is uploaded.</p>
-  <p class="legend">Try: ✋ open palm · 🫱 sideways palm · 🙌 two palms · ✊ fist · 🥊 two fists · 👍 thumbs up · ✌️ peace · ☝️ point · 🫵 L for loser · 😮 open mouth · 😁 big smile</p>
+  <pre id="debug" hidden></pre>
+  <p class="legend">Try: ✋ open palm · 🫱 sideways palm · 🙌 two palms · ✊ fist · 🥊 two fists · 👍 thumbs up · ✌️ peace · ☝️ point · 🫵 left-hand L for loser · 🫶 right-hand L for love · 😮 open mouth · 😁 big smile</p>
 </main>
 <script type="module">
-  import init, { Recognizer } from "./pkg/gesture_cats.js";
+  import init, { Recognizer, describeHand } from "./pkg/gesture_cats.js";
   import { FilesetResolver, HandLandmarker, FaceLandmarker, DrawingUtils } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/vision_bundle.mjs";
 
   const MP_WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm";
@@ -64,13 +66,17 @@
     thumbs_up:     { emoji: "👍", caption: "purrfect",      cats: [cat("JhgIOQzpilcKMu6Q"), cat("5w3BlQo4wqJTLDJk")] },
     peace:         { emoji: "✌️", caption: "peace out",     cats: [cat("05Xd4JtN14983pns"), cat("bUQvYwL24tiNJkG6")] },
     loser:         { emoji: "🫵", caption: "loser",         cats: [cat("GILRuBVxMjB0htly"), cat("qzdcuq6ZmUViT6wQ"), cat("c8jVm5EkJTB2Llwp"), cat("y0K5oX101g33eNeJ")] },
+    love:          { emoji: "🫶", caption: "L is for love", cats: [cat("2wfWxhA4oS7bGUFW"), cat("ePjD3dUht1wKH6A2"), cat("EYeRZwTX9XUGjrri"), cat("QaUH1r3CqtVD389i")] },
     point:         { emoji: "☝️", caption: "hmm, actually", cats: [cat("iURtVlhCpbZfBgNP"), cat("820KPMvhxHrrOwT3")] },
     shocked:       { emoji: "😮", caption: "WHAT",          cats: [cat("bgOtqq1YmQ3fxTeH"), cat("aAZvpzuvIspNZB3H"), cat("4a0f5958-b887-447c-858c-bd80986233b3"), cat("jA2Ur6xXfJC5TGhO")] },
     smile:         { emoji: "😏", caption: "heh",           cats: [cat("i6IWkJ4MzJiW3iNx"), cat("q7mJuNyrzGDoC1XS"), cat("tz09NSbSfzPjmYVP"), cat("Y5sa4SJv5hDVCQfp")] },
   };
 
   const $ = (id) => document.getElementById(id);
-  const video = $("video"), overlay = $("overlay"), status = $("status");
+  const video = $("video"), overlay = $("overlay"), status = $("status"), debug = $("debug");
+  // Append ?debug to the URL to see the classifier's per-hand features live.
+  const DEBUG = new URLSearchParams(location.search).has("debug");
+  debug.hidden = !DEBUG;
   for (const m of Object.values(MEMES)) for (const c of m.cats) new Image().src = c.src;
 
   let lastCat = null;
@@ -137,11 +143,18 @@
       const h = hands.detectForVideo(video, now);
       const f = faces.detectForVideo(video, now);
       const face = f.faceBlendshapes[0];
+      const flat = (lm) => new Float32Array(lm.flatMap((p) => [p.x, p.y, p.z]));
+      // MediaPipe labels handedness as if the frame were mirrored; ours is not, so "Left" is the user's right hand.
+      const right = h.handedness.map((c) => c[0].categoryName === "Left");
       const gesture = recognizer.update(
-        new Float32Array(h.worldLandmarks.flat().flatMap((p) => [p.x, p.y, p.z])),
+        flat(h.worldLandmarks.flat()), new Uint8Array(right.map(Number)),
         !!face, blend(face, "jawOpen"), blend(face, "mouthSmileLeft"), blend(face, "mouthSmileRight"),
       );
       if (gesture !== shown) show(shown = gesture);
+      if (DEBUG) {
+        debug.textContent = `gesture=${gesture}\n` + h.worldLandmarks
+          .map((lm, i) => `${right[i] ? "right" : "left"} hand: ${describeHand(flat(lm))}`).join("\n");
+      }
 
       overlay.width = video.videoWidth;
       overlay.height = video.videoHeight;

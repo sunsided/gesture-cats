@@ -18,7 +18,7 @@ const BLENDSHAPE_THRESHOLD: f32 = 0.5;
 /// Measured on a real L: world landmarks put the angle at cos 0.52 to 0.65, not near 0.
 const L_SHAPE_MAX_COS: f32 = 0.8;
 
-/// Thumb tip to middle-finger MCP distance, relative to palm length, above which the thumb is extended.
+/// Value of [`Fingers::thumb_spread`] above which the thumb counts as extended.
 const THUMB_EXTENDED_RATIO: f32 = 0.65;
 
 /// A recognised gesture. Each variant maps to one cat meme in the front end.
@@ -38,8 +38,10 @@ pub enum Gesture {
     Peace,
     /// Only the index finger extended.
     Point,
-    /// Index finger and thumb extended at roughly a right angle: L for loser.
+    /// Index finger and thumb spread apart into an L with the left hand: L for loser.
     Loser,
+    /// The same L made with the right hand: L for love.
+    Love,
     /// Mouth wide open (blendshape `jawOpen`).
     Shocked,
     /// Broad smile (blendshapes `mouthSmileLeft` and `mouthSmileRight`).
@@ -63,6 +65,7 @@ impl Gesture {
             Self::Peace => "peace",
             Self::Point => "point",
             Self::Loser => "loser",
+            Self::Love => "love",
             Self::Shocked => "shocked",
             Self::Smile => "smile",
             Self::Praise => "praise",
@@ -122,36 +125,63 @@ impl Point {
     }
 }
 
-/// Which digits of a hand are extended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent per-frame hand features matched as a pattern, not a state machine"
-)]
+/// Per-frame hand features the classifier matches on.
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Fingers {
-    /// Thumb extended away from the palm.
-    thumb: bool,
-    /// Thumb tip above the thumb base (only meaningful when `thumb` is set).
+    /// Thumb tip to middle-finger MCP distance relative to palm length; large when spread.
+    thumb_spread: f32,
+    /// Cosine of the angle between thumb (MCP to tip) and index finger (MCP to tip).
+    thumb_index_cos: f32,
+    /// Thumb tip above the thumb base (only meaningful when the thumb is extended).
     thumb_up: bool,
     /// Index, middle, ring and pinky extended, in that order.
     long: [bool; 4],
-    /// Thumb and index finger point in clearly different directions, as in an L.
-    l_shape: bool,
     /// The hand points more horizontally than vertically (wrist to middle-finger knuckle).
     sideways: bool,
+}
+
+impl Fingers {
+    /// Thumb extended away from the palm.
+    fn thumb_extended(&self) -> bool {
+        self.thumb_spread > THUMB_EXTENDED_RATIO
+    }
+
+    /// Thumb extended and pointing clearly away from the index finger, as in an L.
+    fn l_shape(&self) -> bool {
+        self.thumb_extended() && self.thumb_index_cos < L_SHAPE_MAX_COS
+    }
+}
+
+/// One-line feature readout of a hand for the page's debug overlay.
+///
+/// `hand` is one hand's flat `[x, y, z]` world landmarks; anything else yields `"no hand"`.
+#[must_use]
+pub fn describe(hand: &[f32]) -> String {
+    let Some(points) = parse_hand(hand) else {
+        return "no hand".to_owned();
+    };
+    let f = fingers(&points);
+    let long: String = f.long.iter().map(|&e| if e { '1' } else { '0' }).collect();
+
+    format!(
+        "fingers={long} thumb_spread={:.2} thumb_index_cos={:.2} thumb_up={} sideways={}",
+        f.thumb_spread, f.thumb_index_cos, f.thumb_up, f.sideways
+    )
 }
 
 /// Classifies one frame.
 ///
 /// `hands` holds the flat `[x, y, z]` world landmarks of zero, one or two hands
-/// (`3 * 21` values each); a trailing partial hand is ignored. Two-hand gestures take
-/// priority over one-hand poses, which take priority over face expressions.
+/// (`3 * 21` values each); a trailing partial hand is ignored. `right[i]` tells whether
+/// hand `i` is the user's right hand; missing entries count as left. Two-hand gestures
+/// take priority over one-hand poses, which take priority over face expressions.
 #[must_use]
-pub fn classify(hands: &[f32], face: Option<Face>) -> Gesture {
+pub fn classify(hands: &[f32], right: &[bool], face: Option<Face>) -> Gesture {
     let (whole_hands, _) = hands.as_chunks::<HAND_FLOATS>();
     let poses: Vec<Option<Gesture>> = whole_hands
         .iter()
-        .map(|h| hand_gesture(h.as_slice()))
+        .enumerate()
+        .map(|(i, h)| hand_gesture(h.as_slice(), right.get(i).copied().unwrap_or(false)))
         .collect();
 
     two_hand_gesture(&poses)
@@ -170,7 +200,9 @@ fn two_hand_gesture(poses: &[Option<Gesture>]) -> Option<Gesture> {
 }
 
 /// Classifies the hand pose, or `None` if no hand is given or the pose is unknown.
-fn hand_gesture(hand: &[f32]) -> Option<Gesture> {
+///
+/// Only the L depends on `is_right`; every other pose reads the same with either hand.
+fn hand_gesture(hand: &[f32], is_right: bool) -> Option<Gesture> {
     let points = parse_hand(hand)?;
     let fingers = fingers(&points);
 
@@ -178,9 +210,10 @@ fn hand_gesture(hand: &[f32]) -> Option<Gesture> {
         [true, true, true, true] if fingers.sideways => Some(Gesture::SidewaysPalm),
         [true, true, true, true] => Some(Gesture::OpenPalm),
         [true, true, false, false] => Some(Gesture::Peace),
-        [true, false, false, false] if fingers.thumb && fingers.l_shape => Some(Gesture::Loser),
+        [true, false, false, false] if fingers.l_shape() && is_right => Some(Gesture::Love),
+        [true, false, false, false] if fingers.l_shape() => Some(Gesture::Loser),
         [true, false, false, false] => Some(Gesture::Point),
-        [false, false, false, false] if fingers.thumb && fingers.thumb_up => {
+        [false, false, false, false] if fingers.thumb_extended() && fingers.thumb_up => {
             Some(Gesture::ThumbsUp)
         }
         [false, false, false, false] => Some(Gesture::Fist),
@@ -228,7 +261,8 @@ fn fingers(p: &[Point; HAND_LANDMARKS]) -> Fingers {
     let palm_length = wrist.dist(p[9]);
 
     Fingers {
-        thumb: p[4].dist(p[9]) > THUMB_EXTENDED_RATIO * palm_length,
+        thumb_spread: p[4].dist(p[9]) / palm_length.max(f32::EPSILON),
+        thumb_index_cos: p[2].to(p[4]).cos(p[5].to(p[8])),
         thumb_up: p[4].y < p[2].y,
         long: [
             extended(8, 6),
@@ -236,7 +270,6 @@ fn fingers(p: &[Point; HAND_LANDMARKS]) -> Fingers {
             extended(16, 14),
             extended(20, 18),
         ],
-        l_shape: p[2].to(p[4]).cos(p[5].to(p[8])) < L_SHAPE_MAX_COS,
         sideways: (p[9].x - wrist.x).abs() > (p[9].y - wrist.y).abs(),
     }
 }
@@ -320,7 +353,7 @@ mod tests {
 
         for (long, thumb, expected) in cases {
             assert_eq!(
-                classify(&hand(long, thumb), None),
+                classify(&hand(long, thumb), &[], None),
                 expected,
                 "{long:?} {thumb:?}"
             );
@@ -339,9 +372,10 @@ mod tests {
         let point = hand([true, false, false, false], None);
         let point_thumb_up = hand([true, false, false, false], Some(true));
 
-        assert_eq!(classify(&thumb_out(&point), None), Gesture::Loser);
-        assert_eq!(classify(&point_thumb_up, None), Gesture::Point);
-        assert_eq!(classify(&point, None), Gesture::Point);
+        assert_eq!(classify(&thumb_out(&point), &[], None), Gesture::Loser);
+        assert_eq!(classify(&thumb_out(&point), &[true], None), Gesture::Love);
+        assert_eq!(classify(&point_thumb_up, &[], None), Gesture::Point);
+        assert_eq!(classify(&point, &[], None), Gesture::Point);
     }
 
     #[test]
@@ -349,8 +383,8 @@ mod tests {
         let palm = hand([true; 4], Some(true));
         let fist = hand([false; 4], None);
 
-        assert_eq!(classify(&rotate(&palm), None), Gesture::SidewaysPalm);
-        assert_eq!(classify(&rotate(&fist), None), Gesture::Fist);
+        assert_eq!(classify(&rotate(&palm), &[], None), Gesture::SidewaysPalm);
+        assert_eq!(classify(&rotate(&fist), &[], None), Gesture::Fist);
     }
 
     #[test]
@@ -361,15 +395,21 @@ mod tests {
         let unknown = hand([false, true, true, true], None);
 
         assert_eq!(
-            classify(&[palm.clone(), palm.clone()].concat(), None),
+            classify(&[palm.clone(), palm.clone()].concat(), &[], None),
             Gesture::Praise
         );
         assert_eq!(
-            classify(&[fist.clone(), fist.clone()].concat(), None),
+            classify(&[fist.clone(), fist.clone()].concat(), &[], None),
             Gesture::Brawl
         );
-        assert_eq!(classify(&[palm, fist].concat(), None), Gesture::OpenPalm);
-        assert_eq!(classify(&[unknown, point].concat(), None), Gesture::Point);
+        assert_eq!(
+            classify(&[palm, fist].concat(), &[], None),
+            Gesture::OpenPalm
+        );
+        assert_eq!(
+            classify(&[unknown, point].concat(), &[], None),
+            Gesture::Point
+        );
     }
 
     #[test]
@@ -380,7 +420,7 @@ mod tests {
         };
 
         assert_eq!(
-            classify(&hand([false, true, true, true], None), Some(face)),
+            classify(&hand([false, true, true, true], None), &[], Some(face)),
             Gesture::Shocked
         );
     }
@@ -401,14 +441,14 @@ mod tests {
             ..Face::default()
         };
 
-        assert_eq!(classify(&[], Some(shocked)), Gesture::Shocked);
-        assert_eq!(classify(&[], Some(smile)), Gesture::Smile);
-        assert_eq!(classify(&[], Some(smirk)), Gesture::Neutral);
-        assert_eq!(classify(&[], None), Gesture::Neutral);
+        assert_eq!(classify(&[], &[], Some(shocked)), Gesture::Shocked);
+        assert_eq!(classify(&[], &[], Some(smile)), Gesture::Smile);
+        assert_eq!(classify(&[], &[], Some(smirk)), Gesture::Neutral);
+        assert_eq!(classify(&[], &[], None), Gesture::Neutral);
     }
 
     #[test]
     fn malformed_hand_is_ignored() {
-        assert_eq!(classify(&[0.0; 10], None), Gesture::Neutral);
+        assert_eq!(classify(&[0.0; 10], &[], None), Gesture::Neutral);
     }
 }

@@ -52,11 +52,13 @@ impl Recognizer {
 
     /// Feeds one frame and returns the name of the stable gesture.
     ///
-    /// `hands` holds the flat `[x, y, z]` world landmarks of up to two hands. `has_face`
+    /// `hands` holds the flat `[x, y, z]` world landmarks of up to two hands, and
+    /// `right_hands[i]` is non-zero when hand `i` is the user's right hand. `has_face`
     /// is `false` when no face was detected; the blendshape scores are ignored then.
     pub fn update(
         &mut self,
         hands: &[f32],
+        right_hands: &[u8],
         has_face: bool,
         jaw_open: f32,
         smile_left: f32,
@@ -68,8 +70,17 @@ impl Recognizer {
             smile_right,
         });
 
-        self.push(classify(hands, face)).name().to_owned()
+        let right: Vec<bool> = right_hands.iter().map(|&r| r != 0).collect();
+
+        self.push(classify(hands, &right, face)).name().to_owned()
     }
+}
+
+/// One-line feature readout of one hand's flat world landmarks, for the debug overlay.
+#[wasm_bindgen(js_name = describeHand)]
+#[must_use]
+pub fn describe_hand(hand: &[f32]) -> String {
+    gesture::describe(hand)
 }
 
 impl Recognizer {
